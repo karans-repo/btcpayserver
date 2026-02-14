@@ -204,7 +204,7 @@ namespace BTCPayServer.Controllers
         }
 
         private PendingTransactionService.PendingTransactionFullId GetPendingTxId(WalletId walletId, string pendingTransactionId)
-        => new (walletId.CryptoCode, walletId.StoreId, pendingTransactionId);
+        => new(walletId.CryptoCode, walletId.StoreId, pendingTransactionId);
 
 
         [Route("{walletId}/transactions/bump")]
@@ -220,7 +220,7 @@ namespace BTCPayServer.Controllers
                 return NotFound();
 
             var wallet = _walletProvider.GetWallet(walletId.CryptoCode);
-			var bumpable = await wallet.GetBumpableTransactions(paymentMethod.AccountDerivation, cancellationToken);
+            var bumpable = await wallet.GetBumpableTransactions(paymentMethod.AccountDerivation, cancellationToken);
 
             var bumpTarget = model.GetBumpTarget()
                                 // Remove from the selected targets everything that isn't bumpable
@@ -232,9 +232,9 @@ namespace BTCPayServer.Controllers
             // Remove from the selected targets everything for which we don't have the transaction info
             bumpTarget = bumpTarget.Filter(txs.Select(t => t.Key).ToHashSet());
 
-			model.ReturnUrl ??= Url.WalletTransactions(walletId)!;
+            model.ReturnUrl ??= Url.WalletTransactions(walletId)!;
 
-			decimal minBumpFee;
+            decimal minBumpFee;
             if (bumpTarget.GetSingleTransactionId() is { } txId)
             {
                 var inf = bumpable[txId];
@@ -316,18 +316,18 @@ namespace BTCPayServer.Controllers
                 }
 
                 var createPSBT = new CreatePSBTRequest()
-				{
-					RBF = true,
-					AlwaysIncludeNonWitnessUTXO = paymentMethod.DefaultIncludeNonWitnessUtxo,
+                {
+                    RBF = true,
+                    AlwaysIncludeNonWitnessUTXO = paymentMethod.DefaultIncludeNonWitnessUtxo,
                     IncludeGlobalXPub = paymentMethod.IsMultiSigOnServer,
-					IncludeOnlyOutpoints = bumpableUTXOs,
-					SpendAllMatchingOutpoints = true,
-					FeePreference = new FeePreference()
-					{
-						ExplicitFee = GetTransactionsFeeInfo(bumpTarget, txs, targetFeeRate).MissingFee,
-						ExplicitFeeRate = targetFeeRate
-					}
-				};
+                    IncludeOnlyOutpoints = bumpableUTXOs,
+                    SpendAllMatchingOutpoints = true,
+                    FeePreference = new FeePreference()
+                    {
+                        ExplicitFee = GetTransactionsFeeInfo(bumpTarget, txs, targetFeeRate).MissingFee,
+                        ExplicitFeeRate = targetFeeRate
+                    }
+                };
 
                 try
                 {
@@ -354,7 +354,7 @@ namespace BTCPayServer.Controllers
                 var tx = txs[bumpTarget.GetSingleTransactionId()!];
                 var changeOutput = tx.Outputs.FirstOrDefault(o => o.Feature == DerivationFeature.Change);
                 if (changeOutput is null &&
-                    tx is { Transaction: { Outputs: [{ ScriptPubKey: {} singleAddress }] }})
+                    tx is { Transaction: { Outputs: [{ ScriptPubKey: { } singleAddress }] } })
                     changeOutput = new() { ScriptPubKey = singleAddress, Index = 0 };
                 if (tx.Inputs.Count != tx.Transaction?.Inputs.Count ||
                     changeOutput is null)
@@ -394,8 +394,8 @@ namespace BTCPayServer.Controllers
                     },
                     ExplicitChangeAddress = changeOutput switch
                     {
-                        { Address: {} addr } => PSBTDestination.Create(addr),
-                        { ScriptPubKey: {} scriptPubKey } => PSBTDestination.Create(scriptPubKey),
+                        { Address: { } addr } => PSBTDestination.Create(addr),
+                        { ScriptPubKey: { } scriptPubKey } => PSBTDestination.Create(scriptPubKey),
                         _ => throw new InvalidOperationException("Invalid change output")
                     },
                     Destinations = tx.Transaction.Outputs.AsIndexedOutputs()
@@ -463,19 +463,19 @@ namespace BTCPayServer.Controllers
 
         private async Task<Dictionary<uint256, TransactionInformation>> GetUnconfWalletTxInfo(ExplorerClient client, DerivationStrategyBase derivationStrategyBase, HashSet<uint256> txs, CancellationToken cancellationToken)
         {
-			var txWalletInfo = new Dictionary<uint256, TransactionInformation>();
+            var txWalletInfo = new Dictionary<uint256, TransactionInformation>();
             var getTransactionAsync = txs.Select(t => client.GetTransactionAsync(derivationStrategyBase, t, cancellationToken)).ToArray();
             await Task.WhenAll(getTransactionAsync);
             foreach (var t in getTransactionAsync)
             {
                 var r = await t;
                 if (r is not
-					{
-						Confirmations: 0,
-						Transaction: not null
-					})
+                    {
+                        Confirmations: 0,
+                        Transaction: not null
+                    })
                     continue;
-				txWalletInfo.Add(r.TransactionId, r);
+                txWalletInfo.Add(r.TransactionId, r);
             }
             return txWalletInfo;
         }
@@ -605,14 +605,16 @@ namespace BTCPayServer.Controllers
         [HttpGet("{walletId}")]
         [HttpGet("{walletId}/transactions")]
         public async Task<IActionResult> WalletTransactions(
-            [ModelBinder(typeof(WalletIdModelBinder))]
-            WalletId walletId,
-            string? labelFilter = null,
-            int skip = 0,
-            int count = 50,
-            bool loadTransactions = false,
-            CancellationToken cancellationToken = default
+              [ModelBinder(typeof(WalletIdModelBinder))]
+              WalletId walletId,
+              string? labelFilter = null,
+              string? search = null,
+              int skip = 0,
+              int count = 50,
+              bool loadTransactions = false,
+              CancellationToken cancellationToken = default
         )
+
         {
             var paymentMethod = GetDerivationSchemeSettings(walletId);
             if (paymentMethod == null)
@@ -638,10 +640,17 @@ namespace BTCPayServer.Controllers
                 transactions = await wallet.FetchTransactionHistory(paymentMethod.AccountDerivation, preFiltering ? skip : null, preFiltering ? count : null, cancellationToken: cancellationToken);
                 walletTransactionsInfo = await WalletRepository.GetWalletTransactionsInfo(walletId, transactions.Select(t => t.TransactionId.ToString()).ToArray());
             }
-            if (labelFilter != null)
+            if (labelFilter != null || search != null)
             {
-                model.PaginationQuery = new Dictionary<string, object> { { "labelFilter", labelFilter } };
+                model.PaginationQuery = new Dictionary<string, object>();
+
+                if (labelFilter != null)
+                   model.PaginationQuery.Add("labelFilter", labelFilter);
+
+                if (search != null)
+                   model.PaginationQuery.Add("search", search);
             }
+
             if (transactions == null || walletTransactionsInfo is null)
             {
                 model.Transactions = new List<ListTransactionsViewModel.TransactionViewModel>();
@@ -673,9 +682,15 @@ namespace BTCPayServer.Controllers
                         vm.WalletRateBook = transactionInfo.Rates;
                     }
 
-                    if (labelFilter == null ||
-                        vm.Tags.Any(l => l.Text.Equals(labelFilter, StringComparison.OrdinalIgnoreCase)))
+                    if ((labelFilter == null ||
+                           vm.Tags.Any(l => l.Text.Equals(labelFilter, StringComparison.OrdinalIgnoreCase)))
+                           &&
+                          (string.IsNullOrEmpty(search) ||
+                          vm.Id.Contains(search, StringComparison.OrdinalIgnoreCase)))
+                    {
                         model.Transactions.Add(vm);
+                    }
+
                 }
 
                 var trackedCurrencies = GetCurrentStore().GetStoreBlob().GetTrackedRates();
@@ -696,7 +711,7 @@ namespace BTCPayServer.Controllers
                     foreach (var trackedCurrency in trackedCurrencies)
                     {
                         var exists = book.TryGetRate(new CurrencyPair(network.CryptoCode, trackedCurrency), out var rate);
-                        vm.Rates.Add(exists ?  _displayFormatter.Currency(rate, trackedCurrency) : null);
+                        vm.Rates.Add(exists ? _displayFormatter.Currency(rate, trackedCurrency) : null);
                     }
                 }
 
@@ -955,7 +970,7 @@ namespace BTCPayServer.Controllers
                     $"{result.EvaluatedRule} ({string.Join(", ", result.Errors.OfType<object>().ToArray())})");
             }
 
-            return new (result.BidAsk.Center, currencyPair.Right);
+            return new(result.BidAsk.Center, currencyPair.Right);
         }
 
         private static async Task<WalletSendModel.FeeRateOption?[]> GetRecommendedFees(BTCPayNetwork network, IFeeProviderFactory feeProviderFactory)
@@ -1608,8 +1623,8 @@ namespace BTCPayServer.Controllers
         private WalletPSBTReadyViewModel.StringAmounts ValueToString(Money v, BTCPayNetworkBase network,
             FiatRate? rate) =>
             new(
-                CryptoAmount : _displayFormatter.Currency(v.ToDecimal(MoneyUnit.BTC), network.CryptoCode),
-                FiatAmount : rate is null ? null
+                CryptoAmount: _displayFormatter.Currency(v.ToDecimal(MoneyUnit.BTC), network.CryptoCode),
+                FiatAmount: rate is null ? null
                     : _displayFormatter.Currency(rate.Rate * v.ToDecimal(MoneyUnit.BTC), rate.Fiat)
             );
 
